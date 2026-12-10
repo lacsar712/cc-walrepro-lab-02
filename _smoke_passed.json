@@ -1,0 +1,12 @@
+{
+  "label": "walrepro-02",
+  "port": 15201,
+  "login_url": "http://127.0.0.1:15201/login",
+  "http_status": 200,
+  "checks": [
+    "含登录相关文案",
+    "含密码表单线索"
+  ],
+  "passed": true,
+  "checked_at": "2026-12-10T10:20:26+08:00"
+}
