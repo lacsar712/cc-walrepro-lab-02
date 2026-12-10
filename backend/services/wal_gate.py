@@ -46,11 +46,22 @@ def snapshot(ref: str = "") -> dict[str, Any]:
         if ref:
             detail = detail + " · 引用=" + ref
         checks.append({"title": titles[key], "ok": ok, "detail": detail})
+    from services.redo_guard import guard_view
+    guard = guard_view()
+    # 三处写口一起挂越界锁：检查点钉、崩溃重放、WAL段装载读同一份拒因
+    for row in guard["checkpoints"]:
+        if row["out_of_bounds"]:
+            checks.append({
+                "title": "越界锁·" + str(row["ckpt_no"]),
+                "ok": False,
+                "detail": row["reason"],
+            })
     from services.rules import rules_bundle
     return {
         "ref": ref,
         "pages": pages,
         "rules": rules_bundle(),
+        "guard": guard,
         "readiness": {"summary_zh": "预写重放链齐套概览", "checks": checks},
     }
 
@@ -82,6 +93,29 @@ def triage() -> dict[str, Any]:
     from services.rules import all_rule_entries
     for entry in all_rule_entries():
         items.append({"kind": "规则提示", "ref": entry["slug"], "text": entry["hint"]})
+    # 越界拒因挂到阻断队列：崩溃重放队列必须看得见，段装载策略不许预亮重放槽
+    from services.redo_guard import guard_view
+    guard = guard_view()
+    for row in guard["checkpoints"]:
+        if row["out_of_bounds"]:
+            items.append({"kind": "越界", "ref": str(row["ckpt_no"]), "text": row["reason"]})
+    for row in guard["segments"]:
+        if row["slot"] == "越界锁":
+            items.append({"kind": "越界", "ref": str(row["seg_no"]), "text": row["reason"]})
+    for row in guard["replays"]:
+        if row["shadow_install"]:
+            items.append({
+                "kind": "影子重放",
+                "ref": str(row["replay_no"]),
+                "text": "越界检查点" + str(row["ckpt_no"]) + "的重放主行挂了安装数，账实不齐",
+            })
+    if guard["memory"]["over_redline"]:
+        items.append({
+            "kind": "内存红线",
+            "ref": "值班水位",
+            "text": "峰值 " + str(guard["memory"]["peak_bytes"])
+            + " 已冲过红线 " + str(guard["memory"]["redline_bytes"]),
+        })
     return {"count": len(items), "items": items}
 
 

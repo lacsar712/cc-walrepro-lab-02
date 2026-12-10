@@ -61,6 +61,11 @@
       <pre id="probe-out" class="mono"></pre>
     </section>
     <section class="card">
+      <h2>越界锁与重放槽策略</h2>
+      <p class="muted">段上有越界检查点未拉回时，下一次重放槽冻结，不预亮可开跑；附页与崩溃重放队列读同一条拒因。</p>
+      <div id="guard-box" class="mono">加载越界锁对账…</div>
+    </section>
+    <section class="card">
       <h2>阻断队列</h2>
       <div id="triage-hint" class="muted">加载中…</div>
     </section>

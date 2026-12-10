@@ -30,7 +30,7 @@ window.WR = {
   },
   chipForStatus(st) {
     const s = String(st || "");
-    const bad = ["撕裂", "截断", "校验坏", "缺口", "未过", "阻塞", "失败"];
+    const bad = ["撕裂", "截断", "校验坏", "缺口", "未过", "阻塞", "失败", "越界", "影子重放", "内存红线"];
     const good = ["通过", "已升正", "完好", "已重放", "已钉", "已装载", "在册"];
     if (bad.some((x) => s.indexOf(x) >= 0)) return '<span class="chip warn">' + s + "</span>";
     if (good.some((x) => s.indexOf(x) >= 0)) return '<span class="chip ok">' + s + "</span>";
@@ -110,6 +110,63 @@ window.WR = {
     bar.classList.remove("hidden");
     bar.classList.toggle("err", !!err);
     bar.textContent = text;
+  },
+  // 越界守护面板：三页共用同一份对账，越界灯与可开跑灯永不并亮
+  renderGuardPanel(el, guard, focus) {
+    if (!el || !guard) return;
+    const lampChip = (row) => {
+      if (row.lamp === "越界") return '<span class="chip warn guard-lamp-oob">越界锁</span>';
+      if (row.lamp === "可开跑") return '<span class="chip ok guard-lamp-run">可开跑</span>';
+      return '<span class="chip guard-lamp-pending">待核</span>';
+    };
+    const blocks = [];
+    blocks.push('<div class="guard-head"><strong>越界锁对账</strong>'
+      + '<span class="muted"> 越界 ' + guard.counts.out_of_bounds + ' / 可开跑 ' + guard.counts.runnable
+      + ' / 灯冲突 ' + guard.counts.lamp_conflicts + '</span></div>');
+
+    if (focus === "checkpoints" || !focus) {
+      blocks.push('<div class="guard-sub">检查点钉详情</div>');
+      blocks.push('<table class="guard-table"><thead><tr><th>检查点</th><th>段</th><th>重做起点</th><th>段内最大</th><th>灯</th><th>拒因</th></tr></thead><tbody>'
+        + guard.checkpoints.map((c) => "<tr><td>" + c.ckpt_no + "</td><td>" + c.seg_no + "</td><td>"
+          + c.redo_lsn + "</td><td>" + (c.max_lsn === null ? "—" : c.max_lsn) + "</td><td>" + lampChip(c)
+          + "</td><td class=\"muted\">" + (c.reason || "—") + "</td></tr>").join("")
+        + "</tbody></table>");
+    }
+
+    if (focus === "replays" || !focus) {
+      blocks.push('<div class="guard-sub">崩溃重放队列</div>');
+      blocks.push('<table class="guard-table"><thead><tr><th>重放</th><th>检查点</th><th>安装</th><th>状态</th><th>灯</th><th>越界拒因</th></tr></thead><tbody>'
+        + guard.replays.map((r) => {
+          const lamp = r.out_of_bounds ? '<span class="chip warn">越界拒开跑</span>'
+            : (r.runnable ? '<span class="chip ok">可开跑</span>' : '<span class="chip">待核</span>');
+          return "<tr" + (r.shadow_install ? ' class="shadow-row"' : "") + "><td>" + r.replay_no + "</td><td>"
+            + r.ckpt_no + "</td><td>" + r.applied + "</td><td>" + r.status + "</td><td>" + lamp
+            + "</td><td class=\"muted\">" + (r.reject_reason || "—") + "</td></tr>";
+        }).join("")
+        + "</tbody></table>");
+    }
+
+    if (focus === "segments" || !focus) {
+      blocks.push('<div class="guard-sub">WAL段装载策略 · 下一次重放槽</div>');
+      blocks.push('<table class="guard-table"><thead><tr><th>段</th><th>段状态</th><th>占槽重放</th><th>重放槽</th><th>策略拒因</th></tr></thead><tbody>'
+        + guard.segments.map((s) => {
+          const slot = s.slot === "越界锁" ? '<span class="chip warn">越界锁·槽冻结</span>'
+            : (s.slot === "已占槽" ? '<span class="chip">已占槽</span>' : '<span class="chip ok">待开跑</span>');
+          return "<tr><td>" + s.seg_no + "</td><td>" + s.status + "</td><td>" + s.replay_count
+            + "</td><td>" + slot + "</td><td class=\"muted\">" + s.reason + "</td></tr>";
+        }).join("")
+        + "</tbody></table>");
+    }
+
+    const mem = guard.memory || {};
+    const memCls = mem.over_redline ? "chip warn" : "chip ok";
+    blocks.push('<div class="guard-sub">值班内存水位</div><div class="guard-mem">'
+      + '<span class="' + memCls + '">峰值 ' + (mem.peak_bytes || 0) + " / 红线 " + (mem.redline_bytes || 0) + "</span>"
+      + ' <span class="muted">在册活段 ' + (mem.live_segment_count || 0) + " 段，当前 " + (mem.live_bytes || 0) + " 字节</span></div>");
+    if (guard.shadow_installs) {
+      blocks.push('<div class="chip warn guard-shadow">影子重放 ' + guard.shadow_installs + " 条：越界安装不得当成已安装</div>");
+    }
+    el.innerHTML = blocks.join("");
   }
 };
 WR.wireChrome();

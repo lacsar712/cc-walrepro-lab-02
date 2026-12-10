@@ -6,6 +6,7 @@ from typing import Any
 
 from db import audit, connect, now_iso
 from services.policy import validate_status
+from services import redo_guard
 
 TABLE = "crash_replay"
 TITLE = "崩溃重放"
@@ -52,6 +53,11 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
         except (TypeError, ValueError) as exc:
             raise ValueError(key + "必须是数字") from exc
     validate_status(TABLE, str(data.get("status") or ""))
+    redo_guard.assert_replay_writable(
+        str(data.get("ckpt_no") or ""),
+        float(data.get("applied") or 0),
+        str(data.get("status") or ""),
+    )
     data["created_at"] = now_iso()
     data["updated_at"] = now_iso()
     data["actor"] = actor or "system"
@@ -79,6 +85,7 @@ def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     old = get_item(item_id)
     if not old:
         raise ValueError("记录不存在")
+    redo_guard.assert_replay_status_change(str(old.get("ckpt_no") or ""), status)
     with connect() as conn:
         conn.execute(
             "UPDATE " + TABLE + " SET status=?, updated_at=? WHERE id=?",

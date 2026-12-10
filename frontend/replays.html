@@ -56,6 +56,30 @@
       <pre id="probe-out" class="mono"></pre>
     </section>
     <section class="card">
+      <h2>越界锁与重放队列</h2>
+      <p class="muted">越界检查点的开跑钮冻住，队列直接显示越界拒因；起点拉回段内后只挂可开跑灯。</p>
+      <div id="guard-box" class="mono">加载越界锁对账…</div>
+    </section>
+    <section class="card">
+      <h2>守护开跑</h2>
+      <form id="guard-form" class="guard-actions" data-write-only>
+        <label>重放号<input name="replay_no" type="text" required placeholder="RPL-03" /></label>
+        <label>检查点号<input id="guard-ckpt" name="ckpt_no" type="text" required placeholder="CKPT-FAR" /></label>
+        <button type="submit" id="guard-start-btn" data-write-only>守护开跑</button>
+      </form>
+      <div id="guard-freeze-note" class="muted guard-freeze-note">输入检查点号后按越界锁对账判定能否开跑。</div>
+      <pre id="guard-out" class="mono"></pre>
+    </section>
+    <section class="card">
+      <h2>大批量守护开跑</h2>
+      <p class="muted">一行一对，格式「重放号,检查点号」。任一越界或内存冲红线，整批退回，部分完成不收工。</p>
+      <form id="batch-form" class="guard-actions" data-write-only>
+        <label style="flex:1">批量清单<textarea id="batch-pairs" rows="3" placeholder="RPL-B1,CKPT-01&#10;RPL-B2,CKPT-FAR"></textarea></label>
+        <button type="submit" data-write-only>整批开跑</button>
+      </form>
+      <pre id="batch-out" class="mono"></pre>
+    </section>
+    <section class="card">
       <h2>阻断队列</h2>
       <div id="triage-hint" class="muted">加载中…</div>
     </section>

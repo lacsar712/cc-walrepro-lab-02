@@ -7,6 +7,8 @@
     WR.renderTable(document.getElementById("data-table"), rows.items || [], ['id', 'status', 'ckpt_no', 'brief']);
     const sum = await WR.get(api + "/summary");
     document.getElementById("summary-box").textContent = JSON.stringify(sum, null, 2);
+    const guard = await WR.get("/api/redo-guard/view");
+    WR.renderGuardPanel(document.getElementById("guard-box"), guard, "checkpoints");
   }
   function bind() {
     WR.wireChrome();
@@ -36,10 +38,29 @@
     if (bp) bp.onclick = async () => {
       try {
         const body = { hex: document.getElementById("probe-hex").value.trim() };
-        
+
         const out = await WR.post("/api/wal/checkpoint", body);
         document.getElementById("probe-out").textContent = JSON.stringify(out, null, 2);
       } catch (ex) { WR.flash(ex, true); }
+    };
+
+    const gf = document.getElementById("guard-form");
+    if (gf) gf.onsubmit = async (e) => {
+      e.preventDefault();
+      const outBox = document.getElementById("guard-out");
+      try {
+        const fd = new FormData(e.target);
+        const body = {};
+        fd.forEach((v, k) => { body[k] = v; });
+        const out = await WR.post("/api/redo-guard/recover", body);
+        outBox.textContent = JSON.stringify(out.item, null, 2);
+        WR.flash("重做起点已拉回，越界锁解除", false);
+        await refresh();
+      } catch (ex) {
+        outBox.textContent = "拒因：" + (ex.message || String(ex));
+        WR.flash(ex, true);
+        await refresh();
+      }
     };
 
   }

@@ -7,6 +7,8 @@
     WR.renderTable(document.getElementById("data-table"), rows.items || [], ['id', 'status', 'seg_no', 'brief']);
     const sum = await WR.get(api + "/summary");
     document.getElementById("summary-box").textContent = JSON.stringify(sum, null, 2);
+    const guard = await WR.get("/api/redo-guard/view");
+    WR.renderGuardPanel(document.getElementById("guard-box"), guard, "segments");
   }
   function bind() {
     WR.wireChrome();

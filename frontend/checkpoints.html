@@ -56,6 +56,20 @@
       <pre id="probe-out" class="mono"></pre>
     </section>
     <section class="card">
+      <h2>越界锁详情</h2>
+      <p class="muted">重做起点越出段内最大日志号即挂越界锁；起点拉回段内后只挂可开跑灯，两灯禁并写。</p>
+      <div id="guard-box" class="mono">加载越界锁对账…</div>
+    </section>
+    <section class="card">
+      <h2>起点拉回（越界解锁）</h2>
+      <form id="guard-form" class="guard-actions" data-write-only>
+        <label>检查点号<input name="ckpt_no" type="text" required placeholder="CKPT-FAR" /></label>
+        <label>拉回重做起点<input name="redo_lsn" type="number" required /></label>
+        <button type="submit" data-write-only>拉回起点并解锁</button>
+      </form>
+      <pre id="guard-out" class="mono"></pre>
+    </section>
+    <section class="card">
       <h2>阻断队列</h2>
       <div id="triage-hint" class="muted">加载中…</div>
     </section>

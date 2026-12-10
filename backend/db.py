@@ -107,6 +107,18 @@ CREATE TABLE IF NOT EXISTS audit_log(
   actor TEXT,
   created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS replay_lock(
+  lock_key TEXT PRIMARY KEY,
+  holder TEXT NOT NULL,
+  taken_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS replay_watermark(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  scope TEXT NOT NULL,
+  load_bytes REAL NOT NULL,
+  actor TEXT,
+  created_at TEXT
+);
 """
 
 
@@ -118,11 +130,26 @@ def data_dir() -> Path:
     return Path(os.environ.get("WALREPRO_DATA") or "/data")
 
 
+def _database_target() -> str:
+    explicit = os.environ.get("WALREPRO_DB")
+    if explicit:
+        return explicit
+    return str(data_dir() / "walrepro.sqlite3")
+
+
 def connect() -> sqlite3.Connection:
-    folder = data_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(folder / "walrepro.sqlite3")
+    target = _database_target()
+    if target.startswith("file:"):
+        # 测试用共享缓存内存库：多连接看到同一份数据，且不付磁盘首连税
+        conn = sqlite3.connect(target, uri=True, timeout=float(os.environ.get("WALREPRO_LOCK_TIMEOUT") or "2.0"))
+    else:
+        folder = data_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(target, timeout=float(os.environ.get("WALREPRO_LOCK_TIMEOUT") or "2.0"))
+        # WAL 让读不阻塞写、写不阻塞读，并发争用写口时只在提交点串行
+        conn.execute("PRAGMA journal_mode=WAL")
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=" + str(int(float(os.environ.get("WALREPRO_LOCK_TIMEOUT") or "2.0") * 1000)))
     return conn
 
 

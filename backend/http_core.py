@@ -21,6 +21,8 @@ def boot() -> None:
     ensure_users()
     ensure_db()
     seed_data()
+    from services.redo_guard import reset_ports
+    reset_ports()
 
 
 def json_bytes(data, status: int = 200):
@@ -185,6 +187,58 @@ def handle(method: str, path: str, body: dict | None, cookies: dict, headers: di
                 result = wal_core.replay_and_verify(blobs, expect)
             return json_bytes(result) + (None, None, None)
         return json_bytes({"error": "未知预写动作"}, 404) + (None, None, None)
+
+    # 越界锁守护写口：检查点钉 / 崩溃重放 / WAL段装载三处共用同一套对账
+    if path.startswith("/api/redo-guard/"):
+        from services import redo_guard
+        action = path.rsplit("/", 1)[-1]
+        if method == "GET" and action == "view":
+            try:
+                require_login(req)
+            except PermissionError:
+                return json_bytes({"error": "未登录"}, 401) + (None, None, None)
+            return json_bytes(redo_guard.guard_view()) + (None, None, None)
+        if method == "POST":
+            try:
+                user = require_write(req)
+            except PermissionError as exc:
+                return json_bytes({"error": str(exc)}, 403) + (None, None, None)
+            actor = user["username"]
+            try:
+                if action == "start":
+                    result = redo_guard.start_replay(
+                        str((body or {}).get("replay_no") or ""),
+                        str((body or {}).get("ckpt_no") or ""),
+                        actor,
+                        str((body or {}).get("note") or ""),
+                    )
+                elif action == "start-batch":
+                    raw_pairs = (body or {}).get("pairs") or []
+                    pairs = [
+                        (str(item.get("replay_no") or ""), str(item.get("ckpt_no") or ""))
+                        for item in raw_pairs
+                    ]
+                    result = redo_guard.start_batch(pairs, actor)
+                elif action == "recover":
+                    result = redo_guard.recover_checkpoint(
+                        str((body or {}).get("ckpt_no") or ""),
+                        (body or {}).get("redo_lsn"),
+                        actor,
+                    )
+                else:
+                    return json_bytes({"error": "未知守护动作"}, 404) + (None, None, None)
+            except redo_guard.PortBusy as exc:
+                return json_bytes({"error": str(exc), "guard_code": "port_busy"}, 409) + (None, None, None)
+            except redo_guard.BoundaryViolation as exc:
+                return json_bytes({"error": str(exc), "guard_code": "out_of_bounds"}, 422) + (None, None, None)
+            except redo_guard.MemoryOverRedline as exc:
+                return json_bytes({"error": str(exc), "guard_code": "memory_redline"}, 422) + (None, None, None)
+            except redo_guard.ActiveReplayConflict as exc:
+                return json_bytes({"error": str(exc), "guard_code": "active_conflict"}, 409) + (None, None, None)
+            except redo_guard.GuardError as exc:
+                return json_bytes({"error": str(exc), "guard_code": "guard_reject"}, 400) + (None, None, None)
+            return json_bytes({"ok": True, "item": result}) + (None, None, None)
+        return json_bytes({"error": "未知守护动作"}, 404) + (None, None, None)
 
     from services import API_MAP
     for slug, mod_name in API_MAP.items():
